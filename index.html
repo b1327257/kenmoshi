@@ -1,0 +1,1703 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>県模試 進行タイマー</title>
+<style>
+  :root {
+    --bg-app: #0f172a;
+    --bg-header: #1e293b;
+    --border-color: #334155;
+    --text-main: #f8fafc;
+    --text-muted: #94a3b8;
+    --accent-blue: #38bdf8;
+    --accent-green: #4ade80;
+    --accent-amber: #fbbf24;
+    --accent-red: #f87171;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  html, body {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    overflow: hidden;
+    font-family: "Hiragino Kaku Gothic ProN", "Hiragino Sans", "Yu Gothic UI", "Meiryo", sans-serif;
+    background-color: var(--bg-app);
+    color: var(--text-main);
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+  }
+
+  /* Compact Single-Line Header */
+  .app-header {
+    background-color: var(--bg-header);
+    border-bottom: 1px solid var(--border-color);
+    padding: 6px 12px 6px 52px; /* Left space avoids iPad fullscreen X button overlap */
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-shrink: 0;
+    height: 48px;
+  }
+
+  .header-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .live-clock {
+    background: #0f172a;
+    border: 1px solid #475569;
+    padding: 3px 10px;
+    border-radius: 6px;
+    font-size: 1.05rem;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    color: var(--accent-blue);
+  }
+
+  .header-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .count-selector-box {
+    display: inline-flex;
+    align-items: center;
+    background: #0f172a;
+    border: 1px solid #475569;
+    border-radius: 8px;
+    padding: 2px 4px;
+    gap: 2px;
+  }
+
+  .btn-count {
+    border: none;
+    background: transparent;
+    color: #94a3b8;
+    font-weight: 800;
+    font-size: 0.85rem;
+    padding: 4px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .btn-count.active {
+    background: #0284c7;
+    color: #fff;
+  }
+
+  .volume-box {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    background: #0f172a;
+    padding: 3px 8px;
+    border-radius: 8px;
+    border: 1px solid #475569;
+  }
+
+  .volume-slider {
+    width: 60px;
+    accent-color: var(--accent-blue);
+    cursor: pointer;
+  }
+
+  .btn-top {
+    border: 1px solid #475569;
+    background: #334155;
+    color: #f8fafc;
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  .btn-top:hover {
+    background: #475569;
+  }
+
+  /* Grid Layout: Strictly fits 100% of remaining viewport height (No overflow) */
+  .students-grid {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    display: grid;
+    gap: 10px;
+    padding: 10px;
+    overflow: hidden;
+  }
+
+  .students-grid.count-1 {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .students-grid.count-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .students-grid.count-3,
+  .students-grid.count-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(2, minmax(0, 1fr));
+  }
+
+  /* Student Card */
+  .student-card {
+    border-radius: 16px;
+    border: 3px solid #334155;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    padding: 10px 14px;
+    position: relative;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    transition: background-color 0.25s ease, border-color 0.25s ease;
+  }
+
+  /* Phase Themes */
+  .student-card.phase-ready_initial {
+    background: linear-gradient(145deg, #1e293b 0%, #0f172a 100%);
+    border-color: #64748b;
+  }
+
+  .student-card.phase-ready_call_teacher {
+    background: linear-gradient(145deg, #0c4a6e 0%, #082f49 100%);
+    border-color: #38bdf8;
+    animation: pulse-blue 2s infinite ease-in-out;
+  }
+
+  .student-card.phase-exam {
+    background: linear-gradient(145deg, #0f2942 0%, #091929 100%);
+    border-color: #0284c7;
+  }
+
+  .student-card.phase-exam.kokugo-sakubun {
+    background: linear-gradient(145deg, #1e1b4b 0%, #0f172a 100%);
+    border-color: #818cf8;
+  }
+
+  .student-card.phase-exam.is-paused,
+  .student-card.phase-break.is-paused {
+    border-style: dashed;
+    border-color: #fbbf24;
+  }
+
+  .student-card.phase-exam_finished {
+    background: linear-gradient(145deg, #7f1d1d 0%, #450a0a 100%);
+    border-color: #f87171;
+    animation: pulse-red 1.3s infinite ease-in-out;
+  }
+
+  .student-card.phase-break {
+    background: linear-gradient(145deg, #064e3b 0%, #022c22 100%);
+    border-color: #34d399;
+  }
+
+  .student-card.phase-completed {
+    background: linear-gradient(145deg, #1e293b 0%, #0f172a 100%);
+    border-color: #a855f7;
+  }
+
+  @keyframes pulse-red {
+    0%, 100% { border-color: #f87171; background-color: #7f1d1d; }
+    50% { border-color: #fde047; background-color: #991b1b; }
+  }
+
+  @keyframes pulse-blue {
+    0%, 100% { border-color: #38bdf8; }
+    50% { border-color: #fde047; }
+  }
+
+  /* Row 1: Student Name (Left, Unclipped) + Big End Time (Right) */
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+    padding-bottom: 6px;
+    flex-shrink: 0;
+  }
+
+  .student-name-input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    color: #ffffff;
+    font-size: clamp(1.6rem, 3.2vw, 2.8rem);
+    font-weight: 900;
+    padding: 2px 6px;
+    font-family: inherit;
+    line-height: 1.15;
+  }
+
+  .students-grid.count-1 .student-name-input {
+    font-size: clamp(2.4rem, 5vw, 4.2rem);
+  }
+
+  .students-grid.count-2 .student-name-input {
+    font-size: clamp(2.0rem, 3.8vw, 3.2rem);
+  }
+
+  .student-name-input:hover,
+  .student-name-input:focus {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: #38bdf8;
+    outline: none;
+  }
+
+  .finish-time-box {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    background: rgba(15, 23, 42, 0.75);
+    border: 2px solid #38bdf8;
+    border-radius: 10px;
+    padding: 3px 10px;
+    flex-shrink: 0;
+  }
+
+  .finish-label {
+    font-size: clamp(0.78rem, 1.2vw, 1.0rem);
+    font-weight: 800;
+    color: #93c5fd;
+  }
+
+  .finish-value {
+    font-size: clamp(1.65rem, 3.2vw, 2.6rem);
+    font-weight: 900;
+    color: #fde047;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.05;
+  }
+
+  .students-grid.count-1 .finish-value {
+    font-size: clamp(2.2rem, 4.2vw, 3.4rem);
+  }
+
+  /* Row 2: Single-Line Subject Bar + Edit Button */
+  .subject-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 4px 0;
+    flex-shrink: 0;
+  }
+
+  .subject-steps {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex: 1;
+    min-width: 0;
+  }
+  .subject-steps::-webkit-scrollbar {
+    display: none;
+  }
+
+  .step-pill {
+    padding: 3px 7px;
+    border-radius: 6px;
+    font-size: clamp(0.78rem, 1.2vw, 0.96rem);
+    font-weight: 800;
+    background: rgba(255, 255, 255, 0.1);
+    color: #cbd5e1;
+    border: none;
+    cursor: pointer;
+    white-space: nowrap;
+    font-family: inherit;
+  }
+
+  .students-grid.count-1 .step-pill {
+    font-size: 1.15rem;
+    padding: 5px 14px;
+  }
+
+  .step-pill.done {
+    opacity: 0.45;
+    text-decoration: line-through;
+  }
+
+  .step-pill.active {
+    background: #38bdf8;
+    color: #0f172a;
+    font-weight: 900;
+  }
+
+  .btn-edit-subj {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    color: #f8fafc;
+    font-size: 0.8rem;
+    font-weight: 800;
+    padding: 3px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    white-space: nowrap;
+    flex-shrink: 0;
+    font-family: inherit;
+  }
+
+  .btn-edit-subj:hover {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  /* Row 3: Center Main Area (Subject Label + Giant Timer + Instruction) */
+  .card-main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 2px;
+  }
+
+  .phase-headline {
+    font-size: clamp(1.1rem, 2.2vw, 1.85rem);
+    font-weight: 900;
+    color: #e2e8f0;
+    line-height: 1.15;
+  }
+
+  .students-grid.count-1 .phase-headline {
+    font-size: clamp(1.8rem, 3.5vw, 2.8rem);
+  }
+
+  .phase-headline .hl-yellow {
+    color: #fde047;
+  }
+
+  .phase-headline .hl-blue {
+    color: #7dd3fc;
+  }
+
+  /* Giant Timer */
+  .timer-display {
+    font-size: clamp(4.0rem, 10.5vw, 7.8rem);
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
+    line-height: 0.96;
+    color: #ffffff;
+    text-shadow: 0 4px 16px rgba(0, 0, 0, 0.5);
+    margin: 2px 0;
+  }
+
+  /* When 3 or 4 cards are shown on portrait tablet, scale timer with vh so it never overflows */
+  .students-grid.count-3 .timer-display,
+  .students-grid.count-4 .timer-display {
+    font-size: clamp(3.4rem, min(10vw, 13vh), 7.2rem);
+  }
+
+  .students-grid.count-1 .timer-display {
+    font-size: clamp(7.0rem, min(22vw, 32vh), 16.0rem);
+  }
+
+  .students-grid.count-2 .timer-display {
+    font-size: clamp(5.0rem, min(14vw, 24vh), 11.0rem);
+  }
+
+  .timer-display.warning-time {
+    color: #fde047;
+  }
+
+  .timer-display.ending-time {
+    color: #fca5a5;
+  }
+
+  /* Compact Instruction Banner */
+  .instruction-banner {
+    width: 100%;
+    background: rgba(0, 0, 0, 0.35);
+    border: 2px solid rgba(255, 255, 255, 0.22);
+    border-radius: 10px;
+    padding: 6px 10px;
+    font-size: clamp(0.95rem, 1.7vw, 1.4rem);
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.25;
+  }
+
+  .students-grid.count-1 .instruction-banner {
+    font-size: clamp(1.35rem, 2.5vw, 2.0rem);
+    padding: 12px 18px;
+  }
+
+  .instruction-banner.alert-box {
+    background: rgba(254, 240, 138, 0.18);
+    border-color: #fde047;
+    color: #fde047;
+    font-size: clamp(1.05rem, 2.0vw, 1.65rem);
+  }
+
+  /* Row 4: Single Bottom Action Bar */
+  .card-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding-top: 6px;
+    flex-shrink: 0;
+  }
+
+  .btn-main-action {
+    flex: 1;
+    max-width: 340px;
+    font-size: clamp(0.95rem, 1.6vw, 1.25rem);
+    font-weight: 900;
+    padding: 8px 16px;
+    border-radius: 10px;
+    cursor: pointer;
+    border: 2px solid #fff;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  .students-grid.count-1 .btn-main-action {
+    font-size: 1.4rem;
+    padding: 12px 28px;
+    max-width: 440px;
+  }
+
+  .btn-main-action.start {
+    background: #0284c7;
+    color: #fff;
+  }
+
+  .btn-main-action.confirm {
+    background: #fde047;
+    color: #7f1d1d;
+  }
+
+  .btn-main-action.pause {
+    background: rgba(15, 23, 42, 0.7);
+    color: #e2e8f0;
+    border-color: rgba(255, 255, 255, 0.35);
+    max-width: 180px;
+  }
+
+  .btn-main-action.pause.paused {
+    background: #d97706;
+    color: #fff;
+    border-color: #fde047;
+  }
+
+  .btn-sub-action {
+    padding: 8px 12px;
+    font-size: 0.84rem;
+    border-radius: 8px;
+    background: rgba(15, 23, 42, 0.65);
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    color: #cbd5e1;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+    white-space: nowrap;
+  }
+
+  /* Toast Banner */
+  .card-toast {
+    position: absolute;
+    top: 48px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #fde047;
+    color: #0f172a;
+    font-weight: 900;
+    font-size: 1.05rem;
+    padding: 6px 16px;
+    border-radius: 999px;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+    z-index: 10;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
+  /* Modal Styles */
+  .modal-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(2, 6, 23, 0.82);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    z-index: 100;
+    padding: 14px;
+  }
+
+  .modal-backdrop.open {
+    display: flex;
+  }
+
+  .modal-panel {
+    background: #1e293b;
+    border: 2px solid #475569;
+    border-radius: 16px;
+    width: 100%;
+    max-width: 680px;
+    max-height: 90vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .modal-header {
+    padding: 12px 18px;
+    background: #0f172a;
+    border-bottom: 1px solid #334155;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .modal-title {
+    font-size: 1.1rem;
+    font-weight: 800;
+  }
+
+  .modal-body {
+    padding: 14px 18px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .modal-footer {
+    padding: 10px 18px;
+    background: #0f172a;
+    border-top: 1px solid #334155;
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .preset-add-bar {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    background: #0f172a;
+    padding: 10px;
+    border-radius: 10px;
+    border: 1px solid #334155;
+  }
+
+  .btn-chip-add {
+    background: #0284c7;
+    border: 1px solid #38bdf8;
+    color: #fff;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 0.88rem;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .btn-chip-add:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+
+  .subject-edit-row {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .subject-row-top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .field-label {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    font-weight: 700;
+  }
+
+  .input-field {
+    background: #1e293b;
+    border: 1px solid #475569;
+    color: #fff;
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 0.92rem;
+    font-family: inherit;
+  }
+
+  .input-num {
+    width: 64px;
+    text-align: center;
+    font-weight: 800;
+  }
+
+  .btn-row-ctrl {
+    padding: 6px 12px;
+    font-size: 0.85rem;
+    border-radius: 6px;
+    background: #334155;
+    border: 1px solid #64748b;
+    color: #fff;
+    font-weight: 800;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .btn-row-ctrl:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+  }
+
+  .btn-row-ctrl.del {
+    background: #7f1d1d;
+    border-color: #f87171;
+  }
+</style>
+</head>
+<body>
+
+  <!-- Compact Header -->
+  <header class="app-header">
+    <div class="header-left">
+      <div class="live-clock" id="liveClock">--:--:--</div>
+      <div class="count-selector-box">
+        <button type="button" class="btn-count" data-set-count="1">1人</button>
+        <button type="button" class="btn-count" data-set-count="2">2人</button>
+        <button type="button" class="btn-count" data-set-count="3">3人</button>
+        <button type="button" class="btn-count" data-set-count="4">4人</button>
+      </div>
+    </div>
+
+    <div class="header-controls">
+      <div class="volume-box">
+        <span id="soundIcon">🔊</span>
+        <input type="range" id="globalVolume" class="volume-slider" min="0" max="100" value="80" title="音量">
+        <button type="button" class="btn-top" id="btnTestSound">試聴</button>
+      </div>
+      <button type="button" class="btn-top" id="btnResetAll">↺ リセット</button>
+      <button type="button" class="btn-top" id="btnFullscreen">⛶ 全画面</button>
+    </div>
+  </header>
+
+  <!-- Main Grid (1 to 4 Students, always fits 100% height) -->
+  <main class="students-grid count-1" id="studentsGrid"></main>
+
+  <!-- Modal: Easy Subject Reorder / Add / Remove -->
+  <div class="modal-backdrop" id="scheduleModal">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <div class="modal-title" id="modalTitle">教科の入れ替え・追加・削除</div>
+        <button type="button" class="btn-top" id="btnCloseModal">✕ 閉じる</button>
+      </div>
+      <div class="modal-body">
+        <div class="preset-add-bar">
+          <span style="font-size:0.85rem; font-weight:800; color:#93c5fd;">＋教科追加：</span>
+          <button type="button" class="btn-chip-add" data-preset-add="国語">＋国語(70分)</button>
+          <button type="button" class="btn-chip-add" data-preset-add="理科">＋理科(50分)</button>
+          <button type="button" class="btn-chip-add" data-preset-add="社会">＋社会(50分)</button>
+          <button type="button" class="btn-chip-add" data-preset-add="数学">＋数学(50分)</button>
+          <button type="button" class="btn-chip-add" data-preset-add="英語">＋英語(60分)</button>
+          <button type="button" class="btn-top" id="btnApplyDefaultToStudent" style="margin-left:auto;">標準5教科に戻す</button>
+        </div>
+
+        <div id="subjectsEditorList" style="display:flex; flex-direction:column; gap:8px;"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-top" id="btnCancelModal">キャンセル</button>
+        <button type="button" class="btn-chip-add" id="btnSaveModal" style="padding:8px 20px;">✓ 保存して反映</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Confirm -->
+  <div class="modal-backdrop" id="confirmModal">
+    <div class="modal-panel" style="max-width: 420px;">
+      <div class="modal-header">
+        <div class="modal-title" id="confirmModalTitle">確認</div>
+      </div>
+      <div class="modal-body">
+        <p id="confirmModalMessage" style="font-size:1.0rem; line-height:1.5;"></p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn-top" id="btnConfirmCancel">キャンセル</button>
+        <button type="button" class="btn-row-ctrl del" id="btnConfirmOk">実行する</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function() {
+  "use strict";
+
+  const STORAGE_KEY = "kenmoshi_exam_manager_v4";
+
+  const SUBJECT_TEMPLATES = {
+    "国語": {
+      name: "国語",
+      durationMin: 70,
+      breakMin: 10,
+      prepInstruction: "筆記用具を準備して待機してください",
+      hasSplitGuide: true,
+      firstPartLabel: "国語（45分）",
+      secondPartLabel: "作文（25分）",
+      secondPartRemainingMin: 25
+    },
+    "理科": {
+      name: "理科",
+      durationMin: 50,
+      breakMin: 10,
+      prepInstruction: "筆記用具を準備して待機してください",
+      hasSplitGuide: false,
+      firstPartLabel: "",
+      secondPartLabel: "",
+      secondPartRemainingMin: 20
+    },
+    "社会": {
+      name: "社会",
+      durationMin: 50,
+      breakMin: 10,
+      prepInstruction: "筆記用具を準備して待機してください",
+      hasSplitGuide: false,
+      firstPartLabel: "",
+      secondPartLabel: "",
+      secondPartRemainingMin: 20
+    },
+    "数学": {
+      name: "数学",
+      durationMin: 50,
+      breakMin: 10,
+      prepInstruction: "定規・コンパス・筆記用具を準備してください",
+      hasSplitGuide: false,
+      firstPartLabel: "",
+      secondPartLabel: "",
+      secondPartRemainingMin: 20
+    },
+    "英語": {
+      name: "英語",
+      durationMin: 60,
+      breakMin: 10,
+      prepInstruction: "筆記用具を準備して待機してください",
+      hasSplitGuide: false,
+      firstPartLabel: "",
+      secondPartLabel: "",
+      secondPartRemainingMin: 20
+    }
+  };
+
+  function getStandardSubjects() {
+    return [
+      JSON.parse(JSON.stringify(SUBJECT_TEMPLATES["国語"])),
+      JSON.parse(JSON.stringify(SUBJECT_TEMPLATES["理科"])),
+      JSON.parse(JSON.stringify(SUBJECT_TEMPLATES["社会"])),
+      JSON.parse(JSON.stringify(SUBJECT_TEMPLATES["数学"])),
+      JSON.parse(JSON.stringify(SUBJECT_TEMPLATES["英語"]))
+    ];
+  }
+
+  function cloneSubjects(list) {
+    return JSON.parse(JSON.stringify(list));
+  }
+
+  function createStudent(id, name, presetSubjects) {
+    const subjects = cloneSubjects(presetSubjects || getStandardSubjects());
+    const firstMin = subjects.length > 0 ? subjects[0].durationMin : 50;
+    return {
+      id: id,
+      name: name,
+      subjects: subjects,
+      currentSubjectIndex: 0,
+      phase: "ready_initial",
+      remainingSec: firstMin * 60,
+      totalPhaseSec: firstMin * 60,
+      isRunning: false,
+      lastTickMs: null,
+      splitAlertFired: false,
+      toastText: "",
+      toastUntilMs: 0
+    };
+  }
+
+  let state = {
+    globalVolume: 0.8,
+    presetSubjects: getStandardSubjects(),
+    students: []
+  };
+
+  function initDefaultState() {
+    const preset = getStandardSubjects();
+    state = {
+      globalVolume: 0.8,
+      presetSubjects: preset,
+      students: [
+        createStudent("st_1", "生徒A", preset)
+      ]
+    };
+  }
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) {
+        initDefaultState();
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (!parsed || !Array.isArray(parsed.students) || parsed.students.length === 0) {
+        initDefaultState();
+        return;
+      }
+      state.globalVolume = typeof parsed.globalVolume === "number" ? parsed.globalVolume : 0.8;
+      state.presetSubjects = Array.isArray(parsed.presetSubjects) && parsed.presetSubjects.length > 0
+        ? parsed.presetSubjects
+        : getStandardSubjects();
+      state.students = parsed.students;
+
+      const now = Date.now();
+      state.students.forEach(st => {
+        if (st.isRunning && st.lastTickMs) {
+          const elapsedSec = Math.floor((now - st.lastTickMs) / 1000);
+          if (elapsedSec > 0) {
+            st.remainingSec = Math.max(0, st.remainingSec - elapsedSec);
+          }
+          st.lastTickMs = now;
+        } else {
+          st.lastTickMs = now;
+        }
+      });
+    } catch (e) {
+      initDefaultState();
+    }
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {}
+  }
+
+  // Web Audio API - Unified Pure Sine Chime
+  let audioCtx = null;
+  function getAudioContext() {
+    if (!audioCtx) {
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      if (AudioContextClass) {
+        audioCtx = new AudioContextClass();
+      }
+    }
+    if (audioCtx && audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    return audioCtx;
+  }
+
+  function playNote(freq, startTimeOffset, duration, volMultiplier) {
+    const ctx = getAudioContext();
+    if (!ctx || state.globalVolume <= 0.01) return;
+
+    const now = ctx.currentTime + startTimeOffset;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = "sine";
+    osc.frequency.setValueAtTime(freq, now);
+
+    const peakGain = Math.min(1, state.globalVolume * (volMultiplier || 0.35));
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(peakGain, now + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    osc.start(now);
+    osc.stop(now + duration + 0.05);
+  }
+
+  function playChime(type) {
+    if (state.globalVolume <= 0.01) return;
+    try {
+      if (type === "start_exam") {
+        playNote(523.25, 0.0, 0.45, 0.34);
+        playNote(659.25, 0.20, 0.45, 0.34);
+        playNote(783.99, 0.40, 0.45, 0.34);
+        playNote(1046.50, 0.60, 0.85, 0.34);
+      } else if (type === "split_guide") {
+        playNote(659.25, 0.0, 0.50, 0.34);
+        playNote(880.00, 0.28, 0.80, 0.34);
+      } else if (type === "end_exam") {
+        playNote(698.46, 0.0, 0.55, 0.36);
+        playNote(880.00, 0.45, 0.55, 0.36);
+        playNote(783.99, 0.90, 0.55, 0.36);
+        playNote(523.25, 1.35, 1.05, 0.36);
+      } else if (type === "end_break") {
+        playNote(783.99, 0.0, 0.40, 0.35);
+        playNote(659.25, 0.30, 0.40, 0.35);
+        playNote(783.99, 0.60, 0.40, 0.35);
+        playNote(1046.50, 0.90, 0.90, 0.35);
+      }
+    } catch (e) {}
+  }
+
+  function formatMMSS(sec) {
+    const s = Math.max(0, Math.floor(sec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return String(m).padStart(2, "0") + ":" + String(rem).padStart(2, "0");
+  }
+
+  function calcTotalRemainingSeconds(st) {
+    if (st.phase === "completed" || !st.subjects || st.subjects.length === 0) {
+      return 0;
+    }
+    const idx = st.currentSubjectIndex;
+    const currentSubj = st.subjects[idx];
+    const isLast = idx >= st.subjects.length - 1;
+    let totalSec = 0;
+
+    if (st.phase === "ready_initial" || st.phase === "ready_call_teacher" || st.phase === "exam") {
+      totalSec += Math.max(0, st.remainingSec);
+      if (!isLast && currentSubj) {
+        totalSec += Math.max(0, (currentSubj.breakMin || 0) * 60);
+      }
+    } else if (st.phase === "exam_finished") {
+      if (!isLast && currentSubj) {
+        totalSec += Math.max(0, (currentSubj.breakMin || 0) * 60);
+      }
+    } else if (st.phase === "break") {
+      totalSec += Math.max(0, st.remainingSec);
+    }
+
+    for (let i = idx + 1; i < st.subjects.length; i++) {
+      const s = st.subjects[i];
+      totalSec += Math.max(0, (s.durationMin || 0) * 60);
+      if (i < st.subjects.length - 1) {
+        totalSec += Math.max(0, (s.breakMin || 0) * 60);
+      }
+    }
+    return totalSec;
+  }
+
+  function formatTotalFinishTimeOnly(st) {
+    if (st.phase === "completed") {
+      return "完了";
+    }
+    const totalSec = calcTotalRemainingSeconds(st);
+    const finishDate = new Date(Date.now() + totalSec * 1000);
+    const hh = String(finishDate.getHours()).padStart(2, "0");
+    const mm = String(finishDate.getMinutes()).padStart(2, "0");
+    return `${hh}:${mm}`;
+  }
+
+  function showStudentToast(st, message, durationMs) {
+    st.toastText = message;
+    st.toastUntilMs = Date.now() + (durationMs || 5000);
+  }
+
+  function syncReadyTimerWithCurrentSubject(st) {
+    const subj = st.subjects[st.currentSubjectIndex];
+    if (!subj) return;
+    if (st.phase === "ready_initial" || st.phase === "ready_call_teacher") {
+      st.totalPhaseSec = subj.durationMin * 60;
+      st.remainingSec = st.totalPhaseSec;
+      st.splitAlertFired = false;
+    }
+  }
+
+  // Phase Transitions
+  function startExamForStudent(st) {
+    const subj = st.subjects[st.currentSubjectIndex];
+    if (!subj) return;
+    st.phase = "exam";
+    st.totalPhaseSec = subj.durationMin * 60;
+    st.remainingSec = st.totalPhaseSec;
+    st.isRunning = true;
+    st.lastTickMs = Date.now();
+    st.splitAlertFired = false;
+    showStudentToast(st, "🔔 " + subj.name + " スタート！", 4000);
+    playChime("start_exam");
+    saveState();
+    renderAll();
+  }
+
+  function triggerExamFinished(st) {
+    st.phase = "exam_finished";
+    st.remainingSec = 0;
+    st.isRunning = false;
+    st.lastTickMs = null;
+    playChime("end_exam");
+    saveState();
+    renderAll();
+  }
+
+  function confirmExamFinishedAndProceed(st) {
+    const isLastSubject = st.currentSubjectIndex >= st.subjects.length - 1;
+    if (isLastSubject) {
+      st.phase = "completed";
+      st.isRunning = false;
+      st.remainingSec = 0;
+      saveState();
+      renderAll();
+      return;
+    }
+
+    const currentSubj = st.subjects[st.currentSubjectIndex];
+    const breakMin = currentSubj && typeof currentSubj.breakMin === "number" ? currentSubj.breakMin : 10;
+
+    if (breakMin <= 0) {
+      st.currentSubjectIndex++;
+      st.phase = "ready_call_teacher";
+      const nextSubj = st.subjects[st.currentSubjectIndex];
+      st.totalPhaseSec = (nextSubj ? nextSubj.durationMin : 50) * 60;
+      st.remainingSec = st.totalPhaseSec;
+      st.isRunning = false;
+      playChime("end_break");
+    } else {
+      st.phase = "break";
+      st.totalPhaseSec = breakMin * 60;
+      st.remainingSec = st.totalPhaseSec;
+      st.isRunning = true;
+      st.lastTickMs = Date.now();
+    }
+    saveState();
+    renderAll();
+  }
+
+  function triggerBreakFinished(st) {
+    if (st.currentSubjectIndex < st.subjects.length - 1) {
+      st.currentSubjectIndex++;
+    }
+    const nextSubj = st.subjects[st.currentSubjectIndex];
+    st.phase = "ready_call_teacher";
+    st.totalPhaseSec = (nextSubj ? nextSubj.durationMin : 50) * 60;
+    st.remainingSec = st.totalPhaseSec;
+    st.isRunning = false;
+    st.lastTickMs = null;
+    playChime("end_break");
+    saveState();
+    renderAll();
+  }
+
+  function stepForwardPhase(st) {
+    if (st.phase === "ready_initial" || st.phase === "ready_call_teacher") {
+      startExamForStudent(st);
+    } else if (st.phase === "exam") {
+      triggerExamFinished(st);
+    } else if (st.phase === "exam_finished") {
+      confirmExamFinishedAndProceed(st);
+    } else if (st.phase === "break") {
+      triggerBreakFinished(st);
+    }
+  }
+
+  // Rendering the Grid
+  const studentsGridEl = document.getElementById("studentsGrid");
+
+  function renderAll() {
+    const count = state.students.length;
+    studentsGridEl.className = "students-grid count-" + Math.min(4, Math.max(1, count));
+
+    document.querySelectorAll("button[data-set-count]").forEach(btn => {
+      const targetCount = Number(btn.dataset.setCount);
+      btn.classList.toggle("active", targetCount === count);
+    });
+
+    studentsGridEl.innerHTML = "";
+    const now = Date.now();
+
+    state.students.forEach((st) => {
+      const subj = st.subjects[st.currentSubjectIndex] || st.subjects[0];
+      const nextSubj = st.subjects[st.currentSubjectIndex + 1] || null;
+
+      let isKokugoSecondPart = false;
+      if (st.phase === "exam" && subj && subj.hasSplitGuide) {
+        const splitSec = (subj.secondPartRemainingMin || 25) * 60;
+        if (st.remainingSec <= splitSec) {
+          isKokugoSecondPart = true;
+        }
+      }
+
+      const card = document.createElement("section");
+      let cardClasses = "student-card phase-" + st.phase;
+      if (!st.isRunning && (st.phase === "exam" || st.phase === "break")) {
+        cardClasses += " is-paused";
+      }
+      if (isKokugoSecondPart) {
+        cardClasses += " kokugo-sakubun";
+      }
+      card.className = cardClasses;
+      card.dataset.studentId = st.id;
+
+      let toastHtml = "";
+      if (st.toastText && st.toastUntilMs > now) {
+        toastHtml = `<div class="card-toast">${escapeHtml(st.toastText)}</div>`;
+      }
+
+      // Single-line compact subject progression pills (click to switch subject)
+      const stepsHtml = st.subjects.map((s, sIdx) => {
+        let cls = "step-pill";
+        if (st.phase === "completed" || sIdx < st.currentSubjectIndex) {
+          cls += " done";
+        } else if (sIdx === st.currentSubjectIndex) {
+          cls += " active";
+        }
+        return `<button type="button" class="${cls}" data-action="select-subj" data-id="${st.id}" data-sidx="${sIdx}">${escapeHtml(s.name)}</button>`;
+      }).join("");
+
+      // Center & Bottom content based on phase
+      let centerHtml = "";
+      let bottomHtml = "";
+
+      if (st.phase === "ready_initial") {
+        const subNote = subj && subj.hasSplitGuide ? `（${subj.firstPartLabel}＋${subj.secondPartLabel}）` : "";
+        centerHtml = `
+          <div class="phase-headline">次：<span class="hl-blue">${escapeHtml(subj ? subj.name : "")}</span> ${escapeHtml(subNote)}</div>
+          <div class="timer-display" data-role="timer-text">${formatMMSS(st.remainingSec)}</div>
+          <div class="instruction-banner">${escapeHtml(subj ? subj.prepInstruction : "")}</div>
+        `;
+        bottomHtml = `
+          <button type="button" class="btn-main-action start" data-action="start-exam" data-id="${st.id}">▶ ${escapeHtml(subj ? subj.name : "試験")} を開始</button>
+        `;
+      } else if (st.phase === "ready_call_teacher") {
+        centerHtml = `
+          <div class="phase-headline">次：<span class="hl-blue">${escapeHtml(subj ? subj.name : "")}（${subj ? subj.durationMin : 0}分）</span></div>
+          <div class="timer-display" data-role="timer-text">${formatMMSS(st.remainingSec)}</div>
+          <div class="instruction-banner alert-box">🙋 休憩終了！先生を呼んでください（${escapeHtml(subj ? subj.prepInstruction : "")}）</div>
+        `;
+        bottomHtml = `
+          <button type="button" class="btn-main-action start" data-action="start-exam" data-id="${st.id}">▶ ${escapeHtml(subj ? subj.name : "試験")} を開始</button>
+        `;
+      } else if (st.phase === "exam") {
+        let timerExtraClass = "";
+        if (st.remainingSec <= 60) timerExtraClass = "ending-time";
+        else if (st.remainingSec <= 300) timerExtraClass = "warning-time";
+
+        let headlineText = `${escapeHtml(subj ? subj.name : "")} 実施中`;
+        let guideBanner = "";
+        if (subj && subj.hasSplitGuide) {
+          const splitSec = (subj.secondPartRemainingMin || 25) * 60;
+          if (st.remainingSec > splitSec) {
+            const firstRemMin = Math.ceil((st.remainingSec - splitSec) / 60);
+            headlineText = `${escapeHtml(subj.name)}：<span class="hl-blue">${escapeHtml(subj.firstPartLabel)}</span>`;
+            guideBanner = `<div class="instruction-banner">作文切替（残り${subj.secondPartRemainingMin}分）まで あと約${firstRemMin}分</div>`;
+          } else {
+            headlineText = `${escapeHtml(subj.name)}：<span class="hl-yellow">✍️ ${escapeHtml(subj.secondPartLabel)}</span>`;
+            guideBanner = `<div class="instruction-banner alert-box">現在は「${escapeHtml(subj.secondPartLabel)}」の時間です</div>`;
+          }
+        }
+
+        centerHtml = `
+          <div class="phase-headline">${headlineText}</div>
+          <div class="timer-display ${timerExtraClass}" data-role="timer-text">${formatMMSS(st.remainingSec)}</div>
+          ${guideBanner}
+        `;
+        bottomHtml = `
+          <button type="button" class="btn-main-action pause ${!st.isRunning ? "paused" : ""}" data-action="toggle-pause" data-id="${st.id}">
+            ${st.isRunning ? "⏸ 一時停止" : "▶ 再開"}
+          </button>
+          <button type="button" class="btn-sub-action" data-action="next-phase" data-id="${st.id}">⏭ 終了へ</button>
+        `;
+      } else if (st.phase === "exam_finished") {
+        const isLast = st.currentSubjectIndex >= st.subjects.length - 1;
+        const breakMin = subj && typeof subj.breakMin === "number" ? subj.breakMin : 10;
+        centerHtml = `
+          <div class="phase-headline"><span class="hl-yellow">⏰ ${escapeHtml(subj ? subj.name : "")} 終了！</span></div>
+          <div class="timer-display ending-time">00:00</div>
+          <div class="instruction-banner alert-box">鉛筆を置いて解答用紙を裏返してください ／ 🙋 先生を呼んでください</div>
+        `;
+        bottomHtml = `
+          <button type="button" class="btn-main-action confirm" data-action="confirm-end" data-id="${st.id}">
+            ${isLast ? "✓ 確認（全教科完了）" : `✓ 確認（休憩${breakMin}分を開始）`}
+          </button>
+        `;
+      } else if (st.phase === "break") {
+        centerHtml = `
+          <div class="phase-headline">☕ 休憩中（次は <span class="hl-yellow">${escapeHtml(nextSubj ? nextSubj.name : "")}</span>）</div>
+          <div class="timer-display" data-role="timer-text">${formatMMSS(st.remainingSec)}</div>
+          <div class="instruction-banner alert-box">【次の準備】${escapeHtml(nextSubj ? nextSubj.prepInstruction : "次の教科の準備をしてください")}</div>
+        `;
+        bottomHtml = `
+          <button type="button" class="btn-main-action pause ${!st.isRunning ? "paused" : ""}" data-action="toggle-pause" data-id="${st.id}">
+            ${st.isRunning ? "⏸ 一時停止" : "▶ 再開"}
+          </button>
+          <button type="button" class="btn-sub-action" data-action="next-phase" data-id="${st.id}">⏭ 休憩終了へ</button>
+        `;
+      } else if (st.phase === "completed") {
+        centerHtml = `
+          <div class="phase-headline">🎉 全教科 受験完了！</div>
+          <div class="instruction-banner">お疲れさまでした！忘れ物がないか確認してください。</div>
+        `;
+        bottomHtml = `
+          <button type="button" class="btn-sub-action" data-action="reset-student" data-id="${st.id}">↺ 最初からやり直す</button>
+        `;
+      }
+
+      card.innerHTML = `
+        ${toastHtml}
+        <div class="card-top">
+          <input type="text" class="student-name-input" value="${escapeHtml(st.name)}" data-action="rename-student" data-id="${st.id}" aria-label="生徒名" placeholder="生徒名">
+          <div class="finish-time-box">
+            <span class="finish-label">全終了予定</span>
+            <span class="finish-value" data-role="total-finish-text">${escapeHtml(formatTotalFinishTimeOnly(st))}</span>
+          </div>
+        </div>
+
+        <div class="subject-row">
+          <div class="subject-steps">
+            ${stepsHtml}
+          </div>
+          <button type="button" class="btn-edit-subj" data-action="open-settings" data-id="${st.id}">⚙ 教科編集</button>
+        </div>
+
+        <div class="card-main">
+          ${centerHtml}
+        </div>
+
+        <div class="card-bottom">
+          ${bottomHtml}
+        </div>
+      `;
+
+      studentsGridEl.appendChild(card);
+    });
+  }
+
+  function escapeHtml(str) {
+    if (str === null || str === undefined) return "";
+    return String(str)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // Real-time Tick Loop
+  let lastClockSecond = -1;
+
+  function tick() {
+    const nowDate = new Date();
+    const curSec = nowDate.getSeconds();
+    const hh = String(nowDate.getHours()).padStart(2, "0");
+    const mm = String(nowDate.getMinutes()).padStart(2, "0");
+    const ss = String(curSec).padStart(2, "0");
+    const clockEl = document.getElementById("liveClock");
+    if (clockEl) {
+      clockEl.textContent = hh + ":" + mm + ":" + ss;
+    }
+
+    const nowMs = Date.now();
+    let needsFullRender = false;
+    let stateChanged = false;
+
+    state.students.forEach(st => {
+      if (st.toastText && nowMs >= st.toastUntilMs) {
+        st.toastText = "";
+        st.toastUntilMs = 0;
+        needsFullRender = true;
+      }
+
+      if (!st.isRunning) return;
+
+      if (!st.lastTickMs) {
+        st.lastTickMs = nowMs;
+        return;
+      }
+
+      const deltaSec = Math.floor((nowMs - st.lastTickMs) / 1000);
+      if (deltaSec >= 1) {
+        st.remainingSec = Math.max(0, st.remainingSec - deltaSec);
+        st.lastTickMs += deltaSec * 1000;
+        stateChanged = true;
+
+        const subj = st.subjects[st.currentSubjectIndex];
+        if (st.phase === "exam" && subj && subj.hasSplitGuide && !st.splitAlertFired) {
+          const splitSec = (subj.secondPartRemainingMin || 25) * 60;
+          if (st.remainingSec <= splitSec && st.remainingSec > 0) {
+            st.splitAlertFired = true;
+            showStudentToast(st, "✍️ 作文（残り" + subj.secondPartRemainingMin + "分）へ進んでください", 7000);
+            playChime("split_guide");
+            needsFullRender = true;
+          }
+        }
+
+        if (st.remainingSec <= 0) {
+          if (st.phase === "exam") {
+            triggerExamFinished(st);
+            return;
+          } else if (st.phase === "break") {
+            triggerBreakFinished(st);
+            return;
+          }
+        } else {
+          needsFullRender = true;
+        }
+      }
+    });
+
+    if (stateChanged) {
+      saveState();
+    }
+
+    if (needsFullRender) {
+      const activeEl = document.activeElement;
+      if (activeEl && activeEl.classList.contains("student-name-input")) {
+        updateTimersInPlace();
+      } else {
+        renderAll();
+      }
+    } else if (curSec !== lastClockSecond) {
+      lastClockSecond = curSec;
+      updateTimersInPlace();
+    }
+  }
+
+  function updateTimersInPlace() {
+    state.students.forEach(st => {
+      const card = studentsGridEl.querySelector(`.student-card[data-student-id="${st.id}"]`);
+      if (!card) return;
+      const timerEl = card.querySelector(`[data-role="timer-text"]`);
+      if (timerEl) {
+        timerEl.textContent = formatMMSS(st.remainingSec);
+      }
+      const finishEl = card.querySelector(`[data-role="total-finish-text"]`);
+      if (finishEl) {
+        finishEl.textContent = formatTotalFinishTimeOnly(st);
+      }
+    });
+  }
+
+  // Event Delegation on Student Grid
+  studentsGridEl.addEventListener("click", function(e) {
+    const btn = e.target.closest("button[data-action]");
+    if (!btn) return;
+    const action = btn.dataset.action;
+    const id = btn.dataset.id;
+    const st = state.students.find(s => s.id === id);
+    if (!st) return;
+
+    if (action === "start-exam") {
+      startExamForStudent(st);
+    } else if (action === "confirm-end") {
+      confirmExamFinishedAndProceed(st);
+    } else if (action === "toggle-pause") {
+      if (st.phase === "exam" || st.phase === "break") {
+        st.isRunning = !st.isRunning;
+        st.lastTickMs = st.isRunning ? Date.now() : null;
+        saveState();
+        renderAll();
+      }
+    } else if (action === "next-phase") {
+      stepForwardPhase(st);
+    } else if (action === "open-settings") {
+      openScheduleModal(st.id);
+    } else if (action === "reset-student") {
+      const labels = ["生徒A", "生徒B", "生徒C", "生徒D"];
+      const idx = state.students.indexOf(st);
+      st.name = labels[idx] || ("生徒" + (idx + 1));
+      st.subjects = getStandardSubjects();
+      st.currentSubjectIndex = 0;
+      st.phase = "ready_initial";
+      syncReadyTimerWithCurrentSubject(st);
+      st.isRunning = false;
+      st.toastText = "";
+      saveState();
+      renderAll();
+    } else if (action === "select-subj") {
+      const targetIdx = Number(btn.dataset.sidx);
+      if (!isNaN(targetIdx) && targetIdx >= 0 && targetIdx < st.subjects.length && targetIdx !== st.currentSubjectIndex) {
+        st.currentSubjectIndex = targetIdx;
+        st.phase = targetIdx === 0 ? "ready_initial" : "ready_call_teacher";
+        st.isRunning = false;
+        syncReadyTimerWithCurrentSubject(st);
+        saveState();
+        renderAll();
+      }
+    }
+  });
+
+  studentsGridEl.addEventListener("change", function(e) {
+    const inp = e.target.closest("input[data-action='rename-student']");
+    if (!inp) return;
+    const st = state.students.find(s => s.id === inp.dataset.id);
+    if (st) {
+      st.name = inp.value.trim() || "生徒";
+      saveState();
+      renderAll();
+    }
+  });
+
+  // Top Header Controls
+  const volSlider = document.getElementById("globalVolume");
+  volSlider.addEventListener("input", function() {
+    state.globalVolume = Number(volSlider.value) / 100;
+    document.getElementById("soundIcon").textContent = state.globalVolume <= 0.01 ? "🔇" : "🔊";
+    saveState();
+  });
+
+  document.getElementById("btnTestSound").addEventListener("click", function() {
+    playChime("end_exam");
+  });
+
+  function setStudentCount(targetCount) {
+    const count = Math.min(4, Math.max(1, targetCount));
+    const labels = ["生徒A", "生徒B", "生徒C", "生徒D"];
+    while (state.students.length < count) {
+      const idx = state.students.length;
+      const nextName = labels[idx] || ("生徒" + (idx + 1));
+      state.students.push(createStudent("st_" + Date.now() + "_" + idx, nextName, state.presetSubjects));
+    }
+    if (state.students.length > count) {
+      state.students = state.students.slice(0, count);
+    }
+    saveState();
+    renderAll();
+  }
+
+  document.querySelectorAll("button[data-set-count]").forEach(btn => {
+    btn.addEventListener("click", function() {
+      const targetCount = Number(btn.dataset.setCount);
+      if (targetCount === state.students.length) return;
+      if (targetCount < state.students.length) {
+        const runningRemoved = state.students.slice(targetCount).some(s => s.isRunning);
+        if (runningRemoved) {
+          openConfirmModal(
+            "生徒数の変更確認",
+            "進行中のタイマーがある生徒が含まれています。生徒数を " + targetCount + "人 に変更しますか？",
+            function() { setStudentCount(targetCount); }
+          );
+          return;
+        }
+      }
+      setStudentCount(targetCount);
+    });
+  });
+
+  document.getElementById("btnFullscreen").addEventListener("click", function() {
+    if (!document.fullscreenElement) {
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+  });
+
+  // Confirm Modal
+  let confirmCallback = null;
+  function openConfirmModal(title, message, onConfirm) {
+    document.getElementById("confirmModalTitle").textContent = title;
+    document.getElementById("confirmModalMessage").textContent = message;
+    confirmCallback = onConfirm;
+    document.getElementById("confirmModal").classList.add("open");
+  }
+
+  function closeConfirmModal() {
+    document.getElementById("confirmModal").classList.remove("open");
+    confirmCallback = null;
+  }
+
+  document.getElementById("btnConfirmCancel").addEventListener("click", closeConfirmModal);
+  document.getElementById("btnConfirmOk").addEventListener("click", function() {
+    const cb = confirmCallback;
+    closeConfirmModal();
+    if (cb) cb();
+  });
+
+  document.getElementById("btnResetAll").addEventListener("click", function() {
+    openConfirmModal(
+      "初期状態へリセット",
+      "生徒名・教科設定・タイマーをすべて初期状態（デフォルト）に戻しますか？",
+      function() {
+        const labels = ["生徒A", "生徒B", "生徒C", "生徒D"];
+        state.presetSubjects = getStandardSubjects();
+        state.students.forEach((st, idx) => {
+          st.name = labels[idx] || ("生徒" + (idx + 1));
+          st.subjects = getStandardSubjects();
+          st.currentSubjectIndex = 0;
+          st.phase = "ready_initial";
+          syncReadyTimerWithCurrentSubject(st);
+          st.isRunning = false;
+          st.toastText = "";
+        });
+        saveState();
+        renderAll();
+      }
+    );
+  });
+
+  // Easy Subject Editor Modal
+  let editingStudentId = null;
+  let draftSubjects = [];
+
+  const scheduleModalEl = document.getElementById("scheduleModal");
+  const subjectsEditorListEl = document.getElementById("subjectsEditorList");
+
+  function openScheduleModal(studentId) {
+    editingStudentId = studentId;
+    const st = state.students.find(s => s.id === studentId);
+    if (!st) return;
+    document.getElementById("modalTitle").textContent = `${st.name}：教科の入れ替え・追加・削除`;
+    draftSubjects = cloneSubjects(st.subjects);
+    renderDraftSubjectsList();
+    scheduleModalEl.classList.add("open");
+  }
+
+  function renderDraftSubjectsList() {
+    subjectsEditorListEl.innerHTML = "";
+    draftSubjects.forEach((subj, idx) => {
+      const row = document.createElement("div");
+      row.className = "subject-edit-row";
+      row.innerHTML = `
+        <div class="subject-row-top">
+          <span style="font-weight:900; color:#38bdf8; min-width:36px; font-size:1.05rem;">${idx + 1}.</span>
+          <input type="text" class="input-field" style="width:90px; font-weight:900; font-size:1.0rem;" data-field="name" data-idx="${idx}" value="${escapeHtml(subj.name)}">
+          <label class="field-label">
+            試験
+            <input type="number" class="input-field input-num" min="1" max="180" data-field="durationMin" data-idx="${idx}" value="${subj.durationMin}">分
+          </label>
+          <label class="field-label">
+            休憩
+            <input type="number" class="input-field input-num" min="0" max="60" data-field="breakMin" data-idx="${idx}" value="${subj.breakMin}">分
+          </label>
+          <div style="margin-left:auto; display:flex; gap:6px;">
+            <button type="button" class="btn-row-ctrl" data-row-action="up" data-idx="${idx}" ${idx === 0 ? "disabled" : ""}>▲ 上へ</button>
+            <button type="button" class="btn-row-ctrl" data-row-action="down" data-idx="${idx}" ${idx === draftSubjects.length - 1 ? "disabled" : ""}>▼ 下へ</button>
+            <button type="button" class="btn-row-ctrl del" data-row-action="delete" data-idx="${idx}" ${draftSubjects.length <= 1 ? "disabled" : ""}>✕ 削除</button>
+          </div>
+        </div>
+        <div class="subject-row-top">
+          <label class="field-label" style="flex:1;">
+            準備指示：
+            <input type="text" class="input-field" style="flex:1;" data-field="prepInstruction" data-idx="${idx}" value="${escapeHtml(subj.prepInstruction)}">
+          </label>
+        </div>
+      `;
+      subjectsEditorListEl.appendChild(row);
+    });
+
+    document.querySelectorAll("button[data-preset-add]").forEach(btn => {
+      btn.disabled = draftSubjects.length >= 5;
+    });
+  }
+
+  document.querySelectorAll("button[data-preset-add]").forEach(btn => {
+    btn.addEventListener("click", function() {
+      if (draftSubjects.length >= 5) return;
+      const key = btn.dataset.presetAdd;
+      const tpl = SUBJECT_TEMPLATES[key] || SUBJECT_TEMPLATES["数学"];
+      draftSubjects.push(JSON.parse(JSON.stringify(tpl)));
+      renderDraftSubjectsList();
+    });
+  });
+
+  subjectsEditorListEl.addEventListener("input", function(e) {
+    const el = e.target;
+    const idx = Number(el.dataset.idx);
+    const field = el.dataset.field;
+    if (isNaN(idx) || !field || !draftSubjects[idx]) return;
+
+    if (el.type === "number") {
+      draftSubjects[idx][field] = Math.max(0, Number(el.value) || 0);
+    } else {
+      draftSubjects[idx][field] = el.value;
+    }
+  });
+
+  subjectsEditorListEl.addEventListener("click", function(e) {
+    const btn = e.target.closest("button[data-row-action]");
+    if (!btn) return;
+    const action = btn.dataset.rowAction;
+    const idx = Number(btn.dataset.idx);
+    if (isNaN(idx)) return;
+
+    if (action === "up" && idx > 0) {
+      const tmp = draftSubjects[idx - 1];
+      draftSubjects[idx - 1] = draftSubjects[idx];
+      draftSubjects[idx] = tmp;
+      renderDraftSubjectsList();
+    } else if (action === "down" && idx < draftSubjects.length - 1) {
+      const tmp = draftSubjects[idx + 1];
+      draftSubjects[idx + 1] = draftSubjects[idx];
+      draftSubjects[idx] = tmp;
+      renderDraftSubjectsList();
+    } else if (action === "delete" && draftSubjects.length > 1) {
+      draftSubjects.splice(idx, 1);
+      renderDraftSubjectsList();
+    }
+  });
+
+  document.getElementById("btnApplyDefaultToStudent").addEventListener("click", function() {
+    draftSubjects = getStandardSubjects();
+    renderDraftSubjectsList();
+  });
+
+  function closeScheduleModal() {
+    scheduleModalEl.classList.remove("open");
+  }
+
+  document.getElementById("btnCloseModal").addEventListener("click", closeScheduleModal);
+  document.getElementById("btnCancelModal").addEventListener("click", closeScheduleModal);
+
+  document.getElementById("btnSaveModal").addEventListener("click", function() {
+    const st = state.students.find(s => s.id === editingStudentId);
+    if (!st) return;
+    st.subjects = cloneSubjects(draftSubjects);
+    if (st.currentSubjectIndex >= st.subjects.length) {
+      st.currentSubjectIndex = st.subjects.length - 1;
+    }
+    syncReadyTimerWithCurrentSubject(st);
+    saveState();
+    renderAll();
+    closeScheduleModal();
+  });
+
+  // Initialize
+  loadState();
+  volSlider.value = String(Math.round(state.globalVolume * 100));
+  document.getElementById("soundIcon").textContent = state.globalVolume <= 0.01 ? "🔇" : "🔊";
+  renderAll();
+  setInterval(tick, 250);
+})();
+</script>
+</body>
+</html>
